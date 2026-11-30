@@ -158,7 +158,7 @@ exports.ProfileHelpers = (Base = Object) =>
       if (this.mixpanel.hierarchical_groups && company === undefined) {
         throw new MixpanelCompanyRequiredError(
           "Group profile updates for hierarchical groups projects require a company. " +
-            "Use mixpanel.for_company(company_id) to send them. Nothing sent for group " +
+            "Pass it as the $company_id modifier, { $company_id: company_id }. Nothing sent for group " +
             `${identifiers.$group_key}=${identifiers.$group_id}`,
         );
       }
@@ -171,7 +171,7 @@ exports.ProfileHelpers = (Base = Object) =>
       ) {
         throw new MixpanelArgumentError(
           `Group $company_id=${identifiers.$group_id} does not match company ${company}. ` +
-            `A company profile is updated through for_company(${identifiers.$group_id}).company. Nothing sent`,
+            "A company profile names the same company as its group id and its $company_id modifier. Nothing sent",
         );
       }
       const target = { endpoint: "/groups", identifiers };

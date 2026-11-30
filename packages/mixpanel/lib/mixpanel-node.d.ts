@@ -68,7 +68,7 @@ declare namespace mixpanel {
     readonly code: "MIXPANEL_UNSUPPORTED_OPERATION";
   }
 
-  /** A hierarchical groups group profile update has no company; use for_company. */
+  /** A hierarchical groups profile update has no company; pass a `$company_id` modifier. */
   export class MixpanelCompanyRequiredError extends Error {
     readonly code: "MIXPANEL_COMPANY_REQUIRED";
   }
@@ -134,7 +134,13 @@ declare namespace mixpanel {
     $ignore_alias?: boolean;
     $latitude?: number;
     $longitude?: number;
-    /** company for a group profile update on a hierarchical groups client */
+    /**
+     * the company of a group profile update on a hierarchical groups client,
+     * required on every `groups` call:
+     * `groups.set("team", "eng", props, { $company_id: "acme" })`. The
+     * company's own profile names it twice:
+     * `groups.set("$company_id", "acme", props, { $company_id: "acme" })`
+     */
     $company_id?: string | number;
   }
 
@@ -156,23 +162,6 @@ declare namespace mixpanel {
 
     /** true if the client was created with `hierarchical_groups: true` */
     readonly hierarchical_groups: boolean;
-
-    /** the company this client is bound to, see `for_company` */
-    readonly company_id?: string | number;
-
-    /**
-     * Returns a client bound to the given company, sharing this client's
-     * config, connections and flag providers. Its group profile updates carry
-     * a top-level `$company_id`. A user profile update for an identity with a
-     * user id but no company uses this company.
-     *
-     * `for_company` is meant for writes that carry no identity: the company's
-     * own profile (`company`) and custom group profiles (`groups`). Send
-     * events and user profiles with a `MixpanelIdentity` that names the
-     * company. `track` and `import` on a bound client don't add the bound
-     * company.
-     */
-    for_company(companyId: string | number): Mixpanel;
 
     track(eventName: string, callback?: Callback): void;
     track(
@@ -239,13 +228,6 @@ declare namespace mixpanel {
     people: People;
 
     groups: Groups;
-
-    /**
-     * The bound company's own profile, see `for_company`. Each method is the
-     * matching `groups` method with `('$company_id', company_id)`. On a client
-     * without a bound company, each method throws MixpanelCompanyRequiredError.
-     */
-    company: Company;
 
     local_flags?: LocalFeatureFlagsProvider;
 
@@ -537,61 +519,6 @@ declare namespace mixpanel {
       callback?: Callback,
     ): void;
     delete_group(groupKey: string, groupId: string, callback: Callback): void;
-  }
-
-  interface Company {
-    set(properties: PropertyDict, callback?: Callback): void;
-    set(
-      properties: PropertyDict,
-      modifiers?: Modifiers,
-      callback?: Callback,
-    ): void;
-    set(
-      propertyName: string,
-      value: string | number,
-      modifiers: Modifiers,
-    ): void;
-    set(
-      propertyName: string,
-      value: string | number,
-      callback?: Callback,
-    ): void;
-    set(
-      propertyName: string,
-      value: string | number,
-      modifiers: Modifiers,
-      callback: Callback,
-    ): void;
-
-    unset(propertyName: string | string[], callback?: Callback): void;
-    unset(
-      propertyName: string | string[],
-      modifiers?: Modifiers,
-      callback?: Callback,
-    ): void;
-
-    set_once(propertyName: string, value: string, callback?: Callback): void;
-    set_once(
-      propertyName: string,
-      value: string,
-      modifiers: Modifiers,
-      callback?: Callback,
-    ): void;
-    set_once(properties: PropertyDict, callback?: Callback): void;
-    set_once(
-      properties: PropertyDict,
-      modifiers?: Modifiers,
-      callback?: Callback,
-    ): void;
-
-    union(data: UnionData, modifiers?: Modifiers, callback?: Callback): void;
-    union(data: UnionData, callback: Callback): void;
-
-    remove(data: RemoveData, modifiers?: Modifiers, callback?: Callback): void;
-    remove(data: RemoveData, callback: Callback): void;
-
-    delete(modifiers?: Modifiers, callback?: Callback): void;
-    delete(callback: Callback): void;
   }
 }
 

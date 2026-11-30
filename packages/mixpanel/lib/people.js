@@ -33,9 +33,8 @@ class MixpanelPeople extends ProfileHelpers() {
    * sent to /groups. The user and company come from the identity's user_id
    * and company_id, or are parsed from a distinct id of the form
    * $company:{company}|$user:{user}; any other distinct id is rejected. An
-   * identity with a user id but no company uses the client's bound company
-   * (see for_company); only a client without one honours a $company_id
-   * modifier, and without either the update is refused. A combined distinct
+   * identity with a user id but no company takes it from a $company_id
+   * modifier, and without one the update is refused. A combined distinct
    * id passed directly refuses a $company_id modifier naming another
    * company. The user and company are sent as strings. An `$ignore_alias`
    * modifier, which /groups rejects, is refused.
@@ -77,21 +76,15 @@ class MixpanelPeople extends ProfileHelpers() {
     if (identity.user_id === null) {
       throw new MixpanelArgumentError(
         `User profile updates require a user id, and ${identity} has none. ` +
-          "Use mixpanel.for_company(company_id).company.set(properties) to update " +
-          "the company's profile.",
+          "Use mixpanel.groups.set('$company_id', company_id, properties, " +
+          "{ $company_id: company_id }) to update the company's profile.",
       );
     }
-    // The identity's own company: the company is part of the user's identity,
-    // so a bound client only checks that it matches. Without one, the bound
-    // company is the user's, and a $company_id modifier never overrides it.
-    this._require_bound_company(identity.company_id, String(identity));
-    const company_id =
-      identity.company_id !== null
-        ? identity.company_id
-        : this._bound_company();
+    // The identity's own company wins over a $company_id modifier, which is
+    // only used when the identity names no company.
     return this._group_target(
       { $group_key: USER_ID_KEY, $group_id: String(identity.user_id) },
-      company_id,
+      identity.company_id,
       modifiers,
     );
   }
@@ -111,40 +104,13 @@ class MixpanelPeople extends ProfileHelpers() {
           "of the form $company:{company}|$user:{user}.",
       );
     }
-    // The parsed company is part of the user's identity, so it wins over the
-    // client's bound company and a $company_id modifier.
-    this._require_bound_company(parsed.company_id, JSON.stringify(distinct_id));
+    // The parsed company is part of the user's identity, so it wins over a
+    // $company_id modifier.
     return this._group_target(
       { $group_key: USER_ID_KEY, $group_id: parsed.user_id },
       parsed.company_id,
       modifiers,
     );
-  }
-
-  /** The company this client is bound to with for_company, else null. */
-  _bound_company() {
-    const bound = this.mixpanel.company_id;
-    return bound === undefined || bound === null ? null : bound;
-  }
-
-  /**
-   * A client bound with for_company refuses a user from another company
-   * rather than silently updating that company's profile.
-   */
-  _require_bound_company(company_id, described) {
-    const bound = this._bound_company();
-    // ids may be strings or integers, so "42" and 42 name the same company
-    if (
-      company_id !== null &&
-      bound !== null &&
-      String(company_id) !== String(bound)
-    ) {
-      throw new MixpanelArgumentError(
-        `This client is bound to company ${JSON.stringify(bound)}, but ${described} ` +
-          `belongs to company ${JSON.stringify(company_id)}. Update the user ` +
-          "through a client for that company, or one without for_company.",
-      );
-    }
   }
 
   /**

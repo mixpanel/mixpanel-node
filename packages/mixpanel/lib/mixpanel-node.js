@@ -16,7 +16,7 @@ const url = require("url");
 const packageInfo = require("../package.json");
 
 const { async_all, ensure_timestamp, assert_logger } = require("./utils");
-const { MixpanelGroups, MixpanelCompany } = require("./groups");
+const { MixpanelGroups } = require("./groups");
 const { MixpanelPeople } = require("./people");
 const {
   LocalFeatureFlagsProvider,
@@ -29,10 +29,8 @@ const {
   MixpanelIdentity,
   identity_properties,
   require_consistent_combined_distinct_id,
-  require_id,
   require_identity_distinct_id_agrees,
   require_identity_matches_project,
-  require_no_separator,
 } = require("./identity");
 const {
   MixpanelArgumentError,
@@ -646,57 +644,7 @@ const create_client = function (token, config) {
   };
 
   metrics.groups = new MixpanelGroups(metrics);
-  metrics.company = new MixpanelCompany(metrics);
   metrics.people = new MixpanelPeople(metrics);
-
-  /**
-        for_company(company_id)
-        ---
-        Returns a client bound to the given company. It shares this client's
-        config, connections and feature flag providers; this client is
-        unchanged. Its group profile updates carry a top-level $company_id,
-        which hierarchical groups projects require on every /groups write:
-
-            const acme = mixpanel.for_company('acme');
-            acme.company.set({ tier: 'enterprise' });
-            acme.groups.set('department', 'finance', { budget: 100 });
-
-        for_company is meant for writes that carry no identity: the company's
-        own profile and custom group profiles. Send events and user profiles
-        with a MixpanelIdentity that names the company. track and import on a
-        bound client don't add the bound company.
-
-        `company` is the bound company's own profile: each method is the
-        matching `groups` method with ('$company_id', company_id). On a client
-        without a bound company, its methods throw
-        MixpanelCompanyRequiredError.
-
-        People updates use the identity's own company. An identity with a
-        user id but no company uses the bound company; a $company_id modifier
-        never overrides it. A bound client throws MixpanelArgumentError for a
-        user from another company.
-
-        company_id:string|number   the id of the top-level company; sent as
-                                   a string
-    */
-  metrics.for_company = function (company_id) {
-    const invalid = "company_id must be a non-empty string or an integer";
-    require_id(company_id, "company_id", {
-      messages: { type: invalid, empty: invalid },
-    });
-    if (hierarchical_groups) {
-      require_no_separator(company_id, "company_id");
-    }
-    const view = Object.create(metrics);
-    Object.defineProperty(view, "company_id", {
-      value: company_id,
-      enumerable: true,
-    });
-    view.groups = new MixpanelGroups(view);
-    view.company = new MixpanelCompany(view);
-    view.people = new MixpanelPeople(view);
-    return view;
-  };
 
   /**
         set_config(config)

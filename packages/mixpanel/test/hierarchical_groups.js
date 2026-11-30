@@ -226,7 +226,6 @@ describe("hierarchical groups", () => {
       const calls = (client) => {
         client.track("Signup", { distinct_id: combined_id, plan: "pro" });
         client.import("Signup", 1000, { distinct_id: combined_id });
-        client.for_company("acme").groups.unset("department", "finance", "x");
         client.track(identity({ distinct_id: "anon_123" }), "Page View");
         return client.send_request.mock.calls;
       };
@@ -995,13 +994,6 @@ describe("hierarchical groups", () => {
       expect(sent(hg).data.$company_id).toBe("acme");
     });
 
-    it("refuses a combined distinct id from another company on a bound client", () => {
-      expect(() =>
-        hg.for_company("other").people.set(combined_id, { a: 1 }),
-      ).toThrow(/bound to company "other".*belongs to company "acme"/);
-      expect(hg.send_request).not.toHaveBeenCalled();
-    });
-
     it("leaves events with a raw or combined distinct id unchanged", () => {
       hg.track("Signup", { distinct_id: "user_123" });
       hg.import("Signup", 1000, { distinct_id: combined_id });
@@ -1086,19 +1078,6 @@ describe("hierarchical groups", () => {
       );
     });
 
-    it("accepts a user from the bound company", () => {
-      hg.for_company("acme").people.set(hg_user(), { role: "admin" });
-
-      expect(sent(hg).data.$company_id).toBe("acme");
-    });
-
-    it("refuses a user from another company on a bound client", () => {
-      expect(() =>
-        hg.for_company("other").people.set(hg_user(), { role: "admin" }),
-      ).toThrow(MixpanelArgumentError);
-      expect(hg.send_request).not.toHaveBeenCalled();
-    });
-
     it("sends a distinct id identity to /engage only without hierarchical groups", () => {
       legacy.people.set(identity({ distinct_id: "user_123" }), { a: 1 });
       hg.people.set(identity({ distinct_id: combined_id }), { a: 1 });
@@ -1128,19 +1107,21 @@ describe("hierarchical groups", () => {
     it("rejects a company-only identity and points at the company profile", () => {
       expect(() =>
         hg.people.set(identity({ company_id: "acme" }), { tier: "ent" }),
-      ).toThrow(/for_company\(company_id\)\.company\.set/);
+      ).toThrow(
+        "mixpanel.groups.set('$company_id', company_id, properties, { $company_id: company_id })",
+      );
     });
 
-    it("uses the bound company for a user-only identity on a bound client", () => {
-      const acme = hg.for_company("acme");
+    it("takes the company of a user-only identity from the $company_id modifier on every operation", () => {
       const id = identity({ user_id: "user_123" });
+      const company = { $company_id: "acme" };
 
-      acme.people.set(id, { plan: "pro" });
-      acme.people.set_once(id, "plan", "pro");
-      acme.people.union(id, { tags: ["a"] });
-      acme.people.remove(id, { tags: "a" });
-      acme.people.unset(id, "plan");
-      acme.people.delete_user(id);
+      hg.people.set(id, { plan: "pro" }, company);
+      hg.people.set_once(id, "plan", "pro", company);
+      hg.people.union(id, { tags: ["a"] }, company);
+      hg.people.remove(id, { tags: "a" }, company);
+      hg.people.unset(id, "plan", company);
+      hg.people.delete_user(id, company);
 
       const operations = [
         "$set",
@@ -1162,62 +1143,40 @@ describe("hierarchical groups", () => {
       });
     });
 
-    it("never lets a $company_id modifier override the bound company", () => {
-      const acme = hg.for_company("acme");
-
-      acme.people.set(
-        identity({ user_id: "user_123" }),
-        { plan: "pro" },
-        { $company_id: "other" },
-      );
-      expect(sent(hg).data.$company_id).toBe("acme");
-
-      hg.send_request.mockClear();
-      acme.people.set(hg_user(), { plan: "pro" }, { $company_id: "other" });
-      expect(sent(hg).data.$company_id).toBe("acme");
-    });
-
-    it("still refuses a user-only identity's company that differs from the bound one", () => {
-      expect(() =>
-        hg
-          .for_company("other")
-          .people.set(identity({ user_id: "user_123", company_id: "acme" }), {
-            plan: "pro",
-          }),
-      ).toThrow(MixpanelArgumentError);
+    it("refuses a user-only identity with no stated company on every operation", () => {
+      const id = identity({ user_id: "user_123" });
+      const calls = [
+        () => hg.people.set(id, { plan: "pro" }),
+        () => hg.people.set_once(id, "plan", "pro"),
+        () => hg.people.union(id, { tags: ["a"] }),
+        () => hg.people.remove(id, { tags: "a" }),
+        () => hg.people.unset(id, "plan"),
+        () => hg.people.delete_user(id),
+      ];
+      for (const call of calls) {
+        expect(call).toThrow(MixpanelCompanyRequiredError);
+        expect(call).toThrow(/\{ \$company_id: company_id \}/);
+      }
       expect(hg.send_request).not.toHaveBeenCalled();
     });
 
-    it("compares integer and string company ids as strings", () => {
-      hg.for_company(42).people.set(
-        identity({ user_id: 7, company_id: "42" }),
-        { plan: "pro" },
-      );
+    it("keeps the identity's company over a $company_id modifier", () => {
+      hg.people.set(hg_user(), { plan: "pro" }, { $company_id: "other" });
+      expect(sent(hg).data.$company_id).toBe("acme");
+    });
+
+    it("sends integer user and company ids as strings", () => {
+      hg.people.set(identity({ user_id: 7, company_id: 42 }), { plan: "pro" });
       expect(sent(hg).data.$company_id).toBe("42");
       expect(sent(hg).data.$group_id).toBe("7");
 
       hg.send_request.mockClear();
-      hg.for_company("42").people.set(
-        identity({ user_id: 7, company_id: 42 }),
+      hg.people.set(
+        identity({ user_id: 7 }),
         { plan: "pro" },
+        { $company_id: 0 },
       );
-      expect(sent(hg).data.$company_id).toBe("42");
-
-      hg.send_request.mockClear();
-      hg.for_company(0).people.set(identity({ user_id: 7 }), { plan: "pro" });
       expect(sent(hg).data.$company_id).toBe("0");
-
-      hg.send_request.mockClear();
-      expect(() =>
-        hg
-          .for_company(42)
-          .people.set(identity({ user_id: 7, company_id: 43 }), { a: 1 }),
-      ).toThrow(MixpanelArgumentError);
-      expect(() =>
-        hg.for_company(42).people.set("$company:43|$user:7", { a: 1 }),
-      ).toThrow(MixpanelArgumentError);
-      hg.for_company(43).people.set("$company:43|$user:7", { a: 1 });
-      expect(hg.send_request).toHaveBeenCalledTimes(1);
     });
 
     it("takes the company from a $company_id modifier when the identity has none", () => {
@@ -1246,47 +1205,108 @@ describe("hierarchical groups", () => {
   });
 
   describe("group profiles", () => {
-    it("adds a top-level $company_id when bound to a company", () => {
-      hg.for_company("acme").groups.set("department", "finance", {
-        plan: "enterprise",
-      });
+    it("adds the $company_id modifier as a top-level string $company_id", () => {
+      hg.groups.set(
+        "department",
+        "finance",
+        { plan: "enterprise" },
+        { $company_id: "acme" },
+      );
 
-      const data = sent(hg).data;
-      expect(data.$company_id).toBe("acme");
-      expect(data.$group_key).toBe("department");
-      expect(data.$group_id).toBe("finance");
-      expect(data.$set).toEqual({ plan: "enterprise" });
+      expect(sent(hg)).toEqual({
+        method: "GET",
+        endpoint: "/groups",
+        data: {
+          $token: token,
+          $group_key: "department",
+          $group_id: "finance",
+          $set: { plan: "enterprise" },
+          $company_id: "acme",
+        },
+      });
     });
 
     it("sends user and company profiles with bare group ids", () => {
-      const acme = hg.for_company("acme");
-      acme.groups.set("$user_id", "user_123", { role: "admin" });
-      acme.groups.set("$company_id", "acme", { tier: "ent" });
+      const company = { $company_id: "acme" };
+      hg.groups.set("$user_id", "user_123", { role: "admin" }, company);
+      hg.groups.set("$company_id", "acme", { tier: "ent" }, company);
 
-      const [user, company] = hg.send_request.mock.calls.map((c) => c[0].data);
+      const [user, own] = hg.send_request.mock.calls.map((c) => c[0].data);
       expect(user.$group_key).toBe("$user_id");
       expect(user.$group_id).toBe("user_123");
       expect(user.$company_id).toBe("acme");
-      expect(company.$group_key).toBe("$company_id");
-      expect(company.$group_id).toBe("acme");
-      expect(company.$company_id).toBe("acme");
+      expect(own.$group_key).toBe("$company_id");
+      expect(own.$group_id).toBe("acme");
+      expect(own.$company_id).toBe("acme");
     });
 
     it("adds the company to every group operation", () => {
-      const acme = hg.for_company("acme");
-      acme.groups.set("department", "finance", { plan: "x" });
-      acme.groups.set_once("department", "finance", { plan: "x" });
-      acme.groups.delete_group("department", "finance");
-      acme.groups.remove("department", "finance", { tags: "a" });
-      acme.groups.union("department", "finance", { tags: ["a"] });
-      acme.groups.unset("department", "finance", ["plan"]);
+      const company = { $company_id: "acme" };
+      hg.groups.set("department", "finance", { plan: "x" }, company);
+      hg.groups.set("department", "finance", "plan", "x", company);
+      hg.groups.set_once("department", "finance", { plan: "x" }, company);
+      hg.groups.delete_group("department", "finance", company);
+      hg.groups.remove("department", "finance", { tags: "a" }, company);
+      hg.groups.union("department", "finance", { tags: ["a"] }, company);
+      hg.groups.unset("department", "finance", ["plan"], company);
 
       const calls = hg.send_request.mock.calls;
-      expect(calls).toHaveLength(6);
+      expect(calls).toHaveLength(7);
       for (const call of calls) {
         expect(call[0].endpoint).toBe("/groups");
         expect(call[0].data.$company_id).toBe("acme");
       }
+    });
+
+    it("writes a company's own profile with the company stated twice, on every operation", () => {
+      const cb = () => {};
+      const company = { $company_id: "acme" };
+      hg.groups.set("$company_id", "acme", { tier: "ent" }, company, cb);
+      hg.groups.set_once("$company_id", "acme", "first", "x", company);
+      hg.groups.union("$company_id", "acme", { tags: ["a"] }, company);
+      hg.groups.remove("$company_id", "acme", { tags: "a" }, company);
+      hg.groups.unset("$company_id", "acme", ["tier"], company);
+      hg.groups.delete_group("$company_id", "acme", company);
+
+      const operations = [
+        { $set: { tier: "ent" } },
+        { $set_once: { first: "x" } },
+        { $union: { tags: ["a"] } },
+        { $remove: { tags: "a" } },
+        { $unset: ["tier"] },
+        { $delete: "" },
+      ];
+      const calls = hg.send_request.mock.calls;
+      expect(calls).toHaveLength(operations.length);
+      calls.forEach((call, i) => {
+        expect(call[0]).toEqual({
+          method: "GET",
+          endpoint: "/groups",
+          data: {
+            $token: token,
+            $group_key: "$company_id",
+            $group_id: "acme",
+            $company_id: "acme",
+            ...operations[i],
+          },
+        });
+      });
+      expect(calls[0][1]).toBe(cb);
+    });
+
+    it("never takes the company of a $company_id group from its group id", () => {
+      const calls = [
+        () => hg.groups.set("$company_id", "acme", { tier: "ent" }),
+        () => hg.groups.set_once("$company_id", "acme", "first", "x"),
+        () => hg.groups.union("$company_id", "acme", { tags: ["a"] }),
+        () => hg.groups.remove("$company_id", "acme", { tags: "a" }),
+        () => hg.groups.unset("$company_id", "acme", "tier"),
+        () => hg.groups.delete_group("$company_id", "acme"),
+      ];
+      for (const call of calls) {
+        expect(call).toThrow(MixpanelCompanyRequiredError);
+      }
+      expect(hg.send_request).not.toHaveBeenCalled();
     });
 
     it("requires a company on a hierarchical groups client", () => {
@@ -1294,7 +1314,9 @@ describe("hierarchical groups", () => {
         hg.groups.set("department", "finance", { plan: "enterprise" }),
       ).toThrow(MixpanelCompanyRequiredError);
       expect(() => hg.groups.delete_group("department", "finance")).toThrow(
-        /for_company/,
+        "Group profile updates for hierarchical groups projects require a company. " +
+          "Pass it as the $company_id modifier, { $company_id: company_id }. " +
+          "Nothing sent for group department=finance",
       );
       expect(hg.send_request).not.toHaveBeenCalled();
     });
@@ -1330,15 +1352,6 @@ describe("hierarchical groups", () => {
         hg.groups.set("department", "finance", { a: 1 }, { $company_id: "" }),
       ).toThrow(MixpanelCompanyRequiredError);
       expect(hg.send_request).not.toHaveBeenCalled();
-
-      // a bound client still uses its company
-      hg.for_company("acme").groups.set(
-        "department",
-        "finance",
-        { a: 1 },
-        { $company_id: "" },
-      );
-      expect(sent(hg).data.$company_id).toBe("acme");
     });
 
     it("rejects a $company_id modifier that is not a string or an integer", () => {
@@ -1352,7 +1365,7 @@ describe("hierarchical groups", () => {
               { $company_id: value },
             ),
           () =>
-            hg.for_company("acme").groups.unset("department", "finance", "a", {
+            hg.groups.unset("department", "finance", "a", {
               $company_id: value,
             }),
           () =>
@@ -1428,33 +1441,22 @@ describe("hierarchical groups", () => {
       expect(sent(legacy).data).not.toHaveProperty("$company_id");
     });
 
-    it("prefers the bound company over a modifier", () => {
-      hg.for_company("acme").groups.set(
-        "department",
-        "finance",
-        { plan: "x" },
-        {
-          $company_id: "other",
-        },
-      );
-
-      expect(sent(hg).data.$company_id).toBe("acme");
-    });
-
-    it("refuses a $company_id group that is not the bound company", () => {
-      const acme = hg.for_company("acme");
+    it("refuses a $company_id group that is not the stated company, on every operation", () => {
+      const company = { $company_id: "acme" };
       for (const call of [
-        () => acme.groups.set("$company_id", "globex", { plan: "pro" }),
-        () => acme.groups.set_once("$company_id", "globex", "plan", "pro"),
-        () => acme.groups.delete_group("$company_id", "globex"),
-        () => acme.groups.remove("$company_id", "globex", { tags: "a" }),
-        () => acme.groups.union("$company_id", "globex", { tags: ["a"] }),
-        () => acme.groups.unset("$company_id", "globex", "plan"),
+        () => hg.groups.set("$company_id", "globex", { plan: "pro" }, company),
+        () =>
+          hg.groups.set_once("$company_id", "globex", "plan", "pro", company),
+        () => hg.groups.delete_group("$company_id", "globex", company),
+        () => hg.groups.remove("$company_id", "globex", { tags: "a" }, company),
+        () =>
+          hg.groups.union("$company_id", "globex", { tags: ["a"] }, company),
+        () => hg.groups.unset("$company_id", "globex", "plan", company),
       ]) {
         expect(call).toThrow(MixpanelArgumentError);
         expect(call).toThrow(
           "Group $company_id=globex does not match company acme. " +
-            "A company profile is updated through for_company(globex).company. Nothing sent",
+            "A company profile names the same company as its group id and its $company_id modifier. Nothing sent",
         );
       }
       expect(hg.send_request).not.toHaveBeenCalled();
@@ -1475,48 +1477,32 @@ describe("hierarchical groups", () => {
       expect(hg.send_request).not.toHaveBeenCalled();
     });
 
-    it("sends a $company_id group that is the bound company unchanged", () => {
-      hg.for_company("acme").groups.set("$company_id", "acme", {
-        plan: "pro",
-      });
-
-      expect(sent(hg)).toEqual({
-        method: "GET",
-        endpoint: "/groups",
-        data: {
-          $token: token,
-          $group_key: "$company_id",
-          $group_id: "acme",
-          $set: { plan: "pro" },
-          $company_id: "acme",
-        },
-      });
-    });
-
     it("compares a $company_id group with its company as strings", () => {
-      hg.for_company(7).groups.set("$company_id", "7", { plan: "pro" });
+      hg.groups.set("$company_id", "7", { plan: "pro" }, { $company_id: 7 });
       hg.groups.set("$company_id", 0, { plan: "pro" }, { $company_id: "0" });
 
-      const [bound, modifier] = hg.send_request.mock.calls.map(
+      const [integer, string] = hg.send_request.mock.calls.map(
         (c) => c[0].data,
       );
-      expect(bound.$group_id).toBe("7");
-      expect(bound.$company_id).toBe("7");
-      expect(modifier.$group_id).toBe(0);
-      expect(modifier.$company_id).toBe("0");
+      expect(integer.$group_id).toBe("7");
+      expect(integer.$company_id).toBe("7");
+      expect(string.$group_id).toBe(0);
+      expect(string.$company_id).toBe("0");
     });
 
     it("sends a mismatched $company_id group on a legacy client, as before", () => {
-      legacy.for_company("acme").groups.set("$company_id", "globex", {
-        plan: "pro",
-      });
+      legacy.groups.set(
+        "$company_id",
+        "globex",
+        { plan: "pro" },
+        { $company_id: "acme" },
+      );
 
       expect(sent(legacy).data).toEqual({
         $token: token,
         $group_key: "$company_id",
         $group_id: "globex",
         $set: { plan: "pro" },
-        $company_id: "acme",
       });
     });
 
@@ -1566,202 +1552,6 @@ describe("hierarchical groups", () => {
           $set: { plan: "x" },
         },
       });
-    });
-  });
-
-  describe("for_company", () => {
-    it("rejects an empty company", () => {
-      expect(() => hg.for_company("")).toThrow(MixpanelArgumentError);
-      expect(() => hg.for_company(null)).toThrow(MixpanelArgumentError);
-      expect(() => hg.for_company()).toThrow(MixpanelArgumentError);
-    });
-
-    it("accepts an integer company and sends it as a string", () => {
-      const acme = hg.for_company(42);
-      expect(acme.company_id).toBe(42);
-
-      acme.groups.set("department", "finance", { a: 1 });
-      expect(sent(hg).data.$company_id).toBe("42");
-
-      hg.send_request.mockClear();
-      hg.for_company(0).company.set({ tier: "ent" });
-      expect(sent(hg).data.$group_id).toBe("0");
-      expect(sent(hg).data.$company_id).toBe("0");
-    });
-
-    it("sends an integer company as a string on a legacy client", () => {
-      legacy.for_company(42).groups.set("department", "finance", { a: 1 });
-      legacy.for_company(0).company.set({ tier: "ent" });
-
-      const [[group], [company]] = legacy.send_request.mock.calls;
-      expect(group.data.$company_id).toBe("42");
-      expect(company.data.$group_id).toBe("0");
-      expect(company.data.$company_id).toBe("0");
-    });
-
-    it("rejects a whitespace-only company", () => {
-      for (const client of [hg, legacy]) {
-        for (const value of [" ", "  ", "\t"]) {
-          expect(() => client.for_company(value)).toThrow(
-            MixpanelArgumentError,
-          );
-        }
-      }
-      expect(hg.for_company(" acme ").company_id).toBe(" acme ");
-    });
-
-    it("rejects companies that are neither strings nor integers", () => {
-      for (const value of [1.5, NaN, true, {}, [], ["acme"]]) {
-        expect(() => hg.for_company(value)).toThrow(MixpanelArgumentError);
-      }
-    });
-
-    it("keeps $add and $append refused", () => {
-      expect(() =>
-        hg.for_company("acme").people.increment("user_123", { logins: 1 }),
-      ).toThrow(MixpanelUnsupportedOperationError);
-    });
-
-    it("leaves the receiver unchanged", () => {
-      const acme = hg.for_company("acme");
-
-      expect(acme).not.toBe(hg);
-      expect(acme.company_id).toBe("acme");
-      expect(hg.company_id).toBeUndefined();
-      expect(() => hg.groups.set("department", "finance", { a: 1 })).toThrow(
-        MixpanelCompanyRequiredError,
-      );
-    });
-
-    it("rebinds from the original client", () => {
-      const other = hg.for_company("acme").for_company("other");
-      other.groups.set("department", "finance", { a: 1 });
-
-      expect(other.company_id).toBe("other");
-      expect(sent(hg).data.$company_id).toBe("other");
-    });
-
-    it("shares config, transport and flag providers", () => {
-      const client = Mixpanel.init(token, {
-        hierarchical_groups: true,
-        remote_flags_config: {},
-      });
-      vi.spyOn(client, "send_request").mockImplementation(() => {});
-      const acme = client.for_company("acme");
-
-      expect(acme.config).toBe(client.config);
-      expect(acme.remote_flags).toBe(client.remote_flags);
-      expect(acme.hierarchical_groups).toBe(true);
-
-      acme.set_config({ debug: true });
-      expect(client.config.debug).toBe(true);
-      client.config.logger = { ...console, debug: () => {} };
-
-      acme.track(hg_user(), "Signup");
-      expect(client.send_request).toHaveBeenCalledTimes(1);
-      expect(
-        client.send_request.mock.calls[0][0].data.properties,
-      ).not.toHaveProperty("$group_key");
-    });
-
-    it("is harmless on a client without hierarchical groups", () => {
-      legacy.for_company("acme").groups.set("company", "acme", { a: 1 });
-
-      expect(sent(legacy).data.$company_id).toBe("acme");
-    });
-  });
-
-  describe("company", () => {
-    const cb = () => {};
-    const mods = { $ignore_time: true, $ip: "1.2.3.4" };
-    // [company call, equivalent groups call]
-    const pairs = [
-      [
-        (c) => c.company.set({ tier: "ent" }),
-        (c) => c.groups.set("$company_id", "acme", { tier: "ent" }),
-      ],
-      [
-        (c) => c.company.set("tier", "ent", mods, cb),
-        (c) => c.groups.set("$company_id", "acme", "tier", "ent", mods, cb),
-      ],
-      [
-        (c) => c.company.set_once({ first: "x" }, mods),
-        (c) => c.groups.set_once("$company_id", "acme", { first: "x" }, mods),
-      ],
-      [
-        (c) => c.company.set_once("first", "x", cb),
-        (c) => c.groups.set_once("$company_id", "acme", "first", "x", cb),
-      ],
-      [
-        (c) => c.company.union({ tags: ["a"] }, mods, cb),
-        (c) => c.groups.union("$company_id", "acme", { tags: ["a"] }, mods, cb),
-      ],
-      [
-        (c) => c.company.remove({ tags: "a" }, cb),
-        (c) => c.groups.remove("$company_id", "acme", { tags: "a" }, cb),
-      ],
-      [
-        (c) => c.company.unset(["tier", "plan"], mods),
-        (c) => c.groups.unset("$company_id", "acme", ["tier", "plan"], mods),
-      ],
-      [
-        (c) => c.company.delete(mods, cb),
-        (c) => c.groups.delete_group("$company_id", "acme", mods, cb),
-      ],
-      [
-        (c) => c.company.delete(),
-        (c) => c.groups.delete_group("$company_id", "acme"),
-      ],
-    ];
-
-    it.each([
-      ["hierarchical groups", () => hg],
-      ["legacy", () => legacy],
-    ])(
-      "sends the same message as the groups call on a %s client",
-      (_, client) => {
-        const acme = client().for_company("acme");
-        for (const [company_call, groups_call] of pairs) {
-          company_call(acme);
-          groups_call(acme);
-        }
-
-        const calls = client().send_request.mock.calls;
-        expect(calls).toHaveLength(pairs.length * 2);
-        for (let i = 0; i < calls.length; i += 2) {
-          expect(calls[i]).toEqual(calls[i + 1]);
-          expect(calls[i][0].data.$group_key).toBe("$company_id");
-          expect(calls[i][0].data.$group_id).toBe("acme");
-          expect(calls[i][0].data.$company_id).toBe("acme");
-        }
-      },
-    );
-
-    it.each([
-      ["hierarchical groups", () => hg],
-      ["legacy", () => legacy],
-    ])("requires a bound company on a %s client", (_, client) => {
-      const c = client();
-      for (const call of [
-        () => c.company.set({ tier: "ent" }),
-        () => c.company.set_once({ tier: "ent" }),
-        () => c.company.union({ tags: ["a"] }),
-        () => c.company.remove({ tags: "a" }),
-        () => c.company.unset("tier"),
-        () => c.company.delete(),
-      ]) {
-        expect(call).toThrow(MixpanelCompanyRequiredError);
-        expect(call).toThrow(/for_company\(company_id\)/);
-      }
-      expect(c.send_request).not.toHaveBeenCalled();
-    });
-
-    it("targets the company each client is bound to", () => {
-      hg.for_company("acme").for_company("other").company.set({ a: 1 });
-
-      const data = sent(hg).data;
-      expect(data.$group_id).toBe("other");
-      expect(data.$company_id).toBe("other");
     });
   });
 
@@ -1962,11 +1752,6 @@ describe("hierarchical groups", () => {
       expect(hg.send_request).not.toHaveBeenCalled();
     });
 
-    it("refuses for_company with | on a hierarchical groups client", () => {
-      expect(() => hg.for_company("a|b")).toThrow(MixpanelArgumentError);
-      expect(() => hg.for_company("a|b")).toThrow(/"\|"/);
-    });
-
     it("refuses a $company_id modifier with |", () => {
       expect(() =>
         hg.groups.set("team_id", "t", { a: 1 }, { $company_id: "a|b" }),
@@ -2002,27 +1787,26 @@ describe("hierarchical groups", () => {
     it("leaves a legacy client unchanged", () => {
       legacy.track(identity({ user_id: "a|b" }), "Signup");
       legacy.people.set(identity({ distinct_id: "a|b" }), { plan: "pro" });
-      legacy.for_company("a|b").groups.set("team_id", "t", { a: 1 });
+      legacy.groups.set("team_id", "t", { a: 1 }, { $company_id: "a|b" });
 
       const [[event], [profile], [group]] = legacy.send_request.mock.calls;
       expect(event.data.properties.$user_id).toBe("a|b");
       expect(profile.data.$distinct_id).toBe("a|b");
-      expect(group.data.$company_id).toBe("a|b");
+      expect(group.data).not.toHaveProperty("$company_id");
     });
   });
 
   describe("modifiers /groups rejects", () => {
     it("refuses $ignore_alias on every hierarchical groups profile update", () => {
-      const modifiers = { $ignore_alias: true };
-      const acme = hg.for_company("acme");
+      const modifiers = { $ignore_alias: true, $company_id: "acme" };
       for (const call of [
         () => hg.people.set(hg_user(), { a: 1 }, modifiers),
         () => hg.people.set(combined_id, "a", 1, modifiers),
         () => hg.people.delete_user(hg_user(), modifiers),
         () => hg.groups.set("team_id", "t", { a: 1 }, modifiers),
-        () => acme.groups.unset("team_id", "t", "a", modifiers),
-        () => acme.company.set({ a: 1 }, modifiers),
-        () => acme.company.delete(modifiers),
+        () => hg.groups.unset("team_id", "t", "a", modifiers),
+        () => hg.groups.set("$company_id", "acme", { a: 1 }, modifiers),
+        () => hg.groups.delete_group("$company_id", "acme", modifiers),
       ]) {
         expect(call).toThrow(MixpanelArgumentError);
         expect(call).toThrow(/\$ignore_alias/);
@@ -2053,11 +1837,10 @@ describe("hierarchical groups", () => {
 
     it("refuses $distinct_id on group and company profile updates", () => {
       const modifiers = { $distinct_id: "user_123", $company_id: "acme" };
-      const acme = hg.for_company("acme");
       for (const call of [
         () => hg.groups.set("team_id", "t", { a: 1 }, modifiers),
-        () => acme.groups.union("team_id", "t", { a: "x" }, modifiers),
-        () => acme.company.set({ a: 1 }, modifiers),
+        () => hg.groups.union("team_id", "t", { a: "x" }, modifiers),
+        () => hg.groups.set("$company_id", "acme", { a: 1 }, modifiers),
       ]) {
         expect(call).toThrow(MixpanelArgumentError);
         expect(call).toThrow(/\$distinct_id/);

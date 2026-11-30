@@ -29,7 +29,7 @@ class MixpanelUnsupportedOperationError extends Error {
 
 /**
  * A group profile update on a hierarchical groups client does not know which
- * company it belongs to. Send it from `mixpanel.for_company(company_id)`.
+ * company it belongs to. Pass the company as the `$company_id` modifier.
  */
 class MixpanelCompanyRequiredError extends Error {
   constructor(message) {

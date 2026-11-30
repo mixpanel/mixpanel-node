@@ -22,24 +22,21 @@ hg.people.unset(user, ["role"]);
 hg.people.union(user, { tags: ["a"] });
 hg.people.remove(user, { tags: "a" });
 hg.people.delete_user(user);
-const acme = hg.for_company("acme");
-acme.groups.set("$company_id", "acme", { tier: "enterprise" });
-acme.company.set({ tier: "enterprise" });
-acme.company.set("tier", "enterprise", { $ignore_time: true }, (err) => err);
-acme.company.set_once({ first_seen: "today" });
-acme.company.union({ tags: ["a"] });
-acme.company.remove({ tags: "a" });
-acme.company.unset(["tier"]);
-acme.company.delete((err) => err);
+hg.groups.set(
+  "$company_id",
+  "acme",
+  { tier: "enterprise" },
+  { $company_id: "acme" },
+);
+hg.groups.delete_group("$company_id", "acme", { $company_id: "acme" });
 hg.groups.set("department", "finance", { budget: 1 }, { $company_id: "acme" });
 hg.groups.set("department", "finance", { budget: 1 }, { $company_id: 42 });
-const hierarchical: boolean = user.is_hierarchical && acme.hierarchical_groups;
-const company: string | number | undefined = acme.company_id;
+const hierarchical: boolean = user.is_hierarchical && hg.hierarchical_groups;
 try {
   hg.people.increment("user_123", "logins");
 } catch (err) {
   if (err instanceof Mixpanel.MixpanelUnsupportedOperationError) {
-    console.log(err.code, hierarchical, company);
+    console.log(err.code, hierarchical);
   } else if (
     err instanceof Mixpanel.MixpanelArgumentError ||
     err instanceof Mixpanel.MixpanelCompanyRequiredError

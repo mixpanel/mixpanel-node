@@ -277,113 +277,114 @@ describe("hierarchical groups scenarios", () => {
   });
 
   describe("company", () => {
-    let company;
-    beforeEach(() => {
-      company = hg.for_company(COMPANY_ID);
-    });
+    // every group write states its company
+    const company = { $company_id: COMPANY_ID };
 
     it("Set Company Property", () => {
-      company.groups.set("$company_id", COMPANY_ID, "tier", "enterprise");
+      hg.groups.set("$company_id", COMPANY_ID, "tier", "enterprise", company);
 
       expect_company_update(hg, { $set: { tier: "enterprise" } });
     });
 
     it("Set Company Properties", () => {
-      company.groups.set("$company_id", COMPANY_ID, {
-        tier: "enterprise",
-        seats: 100,
-      });
+      hg.groups.set(
+        "$company_id",
+        COMPANY_ID,
+        {
+          tier: "enterprise",
+          seats: 100,
+        },
+        company,
+      );
 
       expect_company_update(hg, { $set: { tier: "enterprise", seats: 100 } });
     });
 
     it("Set Once Company Property", () => {
-      company.groups.set_once("$company_id", COMPANY_ID, "founded", "2020");
+      hg.groups.set_once("$company_id", COMPANY_ID, "founded", "2020", company);
 
       expect_company_update(hg, { $set_once: { founded: "2020" } });
     });
 
     it("Union Company Property", () => {
-      company.groups.union("$company_id", COMPANY_ID, { regions: ["us"] });
+      hg.groups.union("$company_id", COMPANY_ID, { regions: ["us"] }, company);
 
       expect_company_update(hg, { $union: { regions: ["us"] } });
     });
 
     it("Remove Company Property", () => {
-      company.groups.remove("$company_id", COMPANY_ID, { regions: "us" });
+      hg.groups.remove("$company_id", COMPANY_ID, { regions: "us" }, company);
 
       expect_company_update(hg, { $remove: { regions: "us" } });
     });
 
     it("Unset Company Property", () => {
-      company.groups.unset("$company_id", COMPANY_ID, "tier");
+      hg.groups.unset("$company_id", COMPANY_ID, "tier", company);
 
       expect_company_update(hg, { $unset: ["tier"] });
     });
   });
 
   describe("custom groups", () => {
-    let company;
-    beforeEach(() => {
-      company = hg.for_company(COMPANY_ID);
-    });
+    // every group write states its company
+    const company = { $company_id: COMPANY_ID };
 
     it("Set User's Custom Group", () => {
-      company.people.set(user(), "team_id", TEAM_ID);
+      hg.people.set(user(), "team_id", TEAM_ID);
 
       expect_user_update(hg, { $set: { team_id: TEAM_ID } });
     });
 
     it("Remove User's Custom Group", () => {
-      company.people.unset(user(), "team_id");
+      hg.people.unset(user(), "team_id");
 
       expect_user_update(hg, { $unset: ["team_id"] });
     });
 
     it("Set Custom Group Property", () => {
-      company.groups.set("team_id", TEAM_ID, "name", "Platform");
+      hg.groups.set("team_id", TEAM_ID, "name", "Platform", company);
 
       expect_custom_group_update(hg, { $set: { name: "Platform" } });
     });
 
     it("Set Custom Group Properties", () => {
-      company.groups.set("team_id", TEAM_ID, { name: "Platform", size: 8 });
+      hg.groups.set("team_id", TEAM_ID, { name: "Platform", size: 8 }, company);
 
       expect_custom_group_update(hg, { $set: { name: "Platform", size: 8 } });
     });
 
     it("Set Once Custom Group Property", () => {
-      company.groups.set_once("team_id", TEAM_ID, "created", "2024");
+      hg.groups.set_once("team_id", TEAM_ID, "created", "2024", company);
 
       expect_custom_group_update(hg, { $set_once: { created: "2024" } });
     });
 
     it("Union Custom Group Property", () => {
-      company.groups.union("team_id", TEAM_ID, { skills: ["go"] });
+      hg.groups.union("team_id", TEAM_ID, { skills: ["go"] }, company);
 
       expect_custom_group_update(hg, { $union: { skills: ["go"] } });
     });
 
     it("Remove Custom Group Property", () => {
-      company.groups.remove("team_id", TEAM_ID, { skills: "go" });
+      hg.groups.remove("team_id", TEAM_ID, { skills: "go" }, company);
 
       expect_custom_group_update(hg, { $remove: { skills: "go" } });
     });
 
     it("Unset Custom Group Property", () => {
-      company.groups.unset("team_id", TEAM_ID, "name");
+      hg.groups.unset("team_id", TEAM_ID, "name", company);
 
       expect_custom_group_update(hg, { $unset: ["name"] });
     });
 
     it("Delete Company", () => {
-      company.groups.delete_group("$company_id", COMPANY_ID);
+      hg.groups.delete_group("$company_id", COMPANY_ID, company);
 
       expect_company_update(hg, { $delete: "" });
     });
 
     it("Delete Custom Group", () => {
-      company.groups.delete_group("team_id", TEAM_ID);
+      hg.groups.delete_group("team_id", TEAM_ID, company);
 
       expect_custom_group_update(hg, { $delete: "" });
     });
