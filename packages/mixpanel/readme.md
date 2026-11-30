@@ -291,8 +291,18 @@ mixpanel.people.set(user, { role: "admin" });
 mixpanel.people.set("$company:acme|$user:user_123", { role: "admin" });
 
 // group profiles need a company: pass $company_id in the modifiers
-mixpanel.groups.set("$company_id", "acme", { tier: "enterprise" }, { $company_id: "acme" });
-mixpanel.groups.set("department", "finance", { budget: 100000 }, { $company_id: "acme" });
+mixpanel.groups.set(
+  "$company_id",
+  "acme",
+  { tier: "enterprise" },
+  { $company_id: "acme" },
+);
+mixpanel.groups.set(
+  "department",
+  "finance",
+  { budget: 100000 },
+  { $company_id: "acme" },
+);
 ```
 
 A `MixpanelIdentity` takes any of `distinct_id`, `user_id`, `company_id` and
