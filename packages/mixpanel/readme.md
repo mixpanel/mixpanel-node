@@ -1,6 +1,6 @@
 # Mixpanel-node
 
-##### _November 23, 2026_ - [v0.25.0](https://github.com/mixpanel/mixpanel-node/releases/tag/v0.25.0)
+##### _December 01, 2026_ - [v0.26.0](https://github.com/mixpanel/mixpanel-node/releases/tag/v0.26.0)
 
 ![Build Status](https://github.com/mixpanel/mixpanel-node/actions/workflows/tests.yml/badge.svg)
 
