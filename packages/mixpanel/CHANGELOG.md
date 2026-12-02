@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.26.0](https://github.com/mixpanel/mixpanel-node/tree/v0.26.0) (2026-12-01)
+
+### Features
+- hierarchical groups support ([#297](https://github.com/mixpanel/mixpanel-node/pull/297))
+
+[Full Changelog](https://github.com/mixpanel/mixpanel-node/compare/v0.25.0...v0.26.0)
+
 ## [v0.25.0](https://github.com/mixpanel/mixpanel-node/tree/v0.25.0) (2026-11-23)
 
 ### Features
