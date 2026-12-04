@@ -13,7 +13,7 @@ describe("send_request", () => {
   beforeEach(() => {
     HttpsProxyAgent = vi.fn();
     Mixpanel = proxyquire("../lib/mixpanel-node", {
-      "https-proxy-agent": HttpsProxyAgent,
+      "https-proxy-agent": { HttpsProxyAgent },
     });
 
     http_emitter = new events.EventEmitter();
@@ -261,8 +261,8 @@ describe("send_request", () => {
 
     expect(HttpsProxyAgent).toHaveBeenCalledTimes(1);
 
-    const agentOpts = HttpsProxyAgent.mock.calls[0][0];
-    expect(agentOpts.pathname).toBe("this.aint.real.https");
+    const [proxy, agentOpts] = HttpsProxyAgent.mock.calls[0];
+    expect(proxy).toBe("this.aint.real.https");
     expect(agentOpts.keepAlive).toBe(true);
 
     const getConfig = https.request.mock.calls[0][0];
@@ -279,11 +279,28 @@ describe("send_request", () => {
 
     expect(HttpsProxyAgent).toHaveBeenCalledTimes(1);
 
-    const proxyOpts = HttpsProxyAgent.mock.calls[0][0];
-    expect(proxyOpts.pathname).toBe("this.aint.real.https");
+    const [proxy] = HttpsProxyAgent.mock.calls[0];
+    expect(proxy).toBe("this.aint.real.https");
 
     const getConfig = https.request.mock.calls[0][0];
     expect(getConfig.agent).toBeTruthy();
+  });
+
+  it("creates a working proxy agent from the proxy URL", () => {
+    delete process.env.HTTP_PROXY;
+    process.env.HTTPS_PROXY = "http://proxy.example.com:8080";
+    const RealMixpanel = proxyquire("../lib/mixpanel-node", {});
+    const {
+      HttpsProxyAgent: RealHttpsProxyAgent,
+    } = require("https-proxy-agent");
+
+    const proxyMixpanel = RealMixpanel.init("token");
+    proxyMixpanel.send_request({ endpoint: "", data: {} });
+
+    const { agent } = https.request.mock.calls[0][0];
+    expect(agent).toBeInstanceOf(RealHttpsProxyAgent);
+    expect(agent.proxy.href).toBe("http://proxy.example.com:8080/");
+    expect(agent.keepAlive).toBe(true);
   });
 
   it("requires credentials for import requests", () => {
