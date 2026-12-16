@@ -15,7 +15,7 @@
     "prepublishOnly": "npm run build"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=18"
   },
   "peerDependencies": {
     "@openfeature/server-sdk": "^1.17.0",
