@@ -3,7 +3,8 @@ updates:
   - package-ecosystem: "npm"
     directory: "/"
     commit-message:
-      prefix: "chore"
+      prefix: "chore(all)"
+      prefix-development: "chore"
     schedule:
       interval: "weekly"
     cooldown:

@@ -302,7 +302,7 @@ If `$experiment_started` events are not appearing in Mixpanel:
 
 ## Requirements
 
-- Node.js 18 or higher
+- Node.js 20 or higher
 - `mixpanel` 0.25.0+
 - `@openfeature/server-sdk` 1.17.0+
 
