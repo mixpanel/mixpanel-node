@@ -28,7 +28,7 @@
     "directory": "packages/mixpanel"
   },
   "engines": {
-    "node": ">=10.0"
+    "node": ">=18"
   },
   "scripts": {
     "test": "vitest run --coverage",

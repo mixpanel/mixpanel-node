@@ -2,12 +2,17 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
+    commit-message:
+      prefix: "chore(all)"
+      prefix-development: "chore"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 30
   - package-ecosystem: "github-actions"
     directory: "/"
+    commit-message:
+      prefix: "chore"
     schedule:
       interval: "weekly"
     cooldown:
