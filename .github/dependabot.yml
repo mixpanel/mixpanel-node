@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore(all)"
       prefix-development: "chore"
@@ -11,6 +12,7 @@ updates:
       default-days: 30
   - package-ecosystem: "github-actions"
     directory: "/"
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore"
     schedule:
